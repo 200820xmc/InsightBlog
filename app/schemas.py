@@ -10,7 +10,10 @@ class ArticleCreate(BaseModel):
     title: str = Field(min_length=1,max_length=200)  # 文章标题，字符串类型，长度限制在1-200个字符之间
     content: str = Field(min_length=1)
     status: ArticleStatus = ArticleStatus.DRAFT
-
+    slug: str | None = Field(
+        default=None,
+        max_length=220,
+    )
 class ArticleResponse(BaseModel):
     # 配置模型，允许从属性直接创建模型实例
     model_config = ConfigDict(from_attributes= True)
@@ -23,12 +26,17 @@ class ArticleResponse(BaseModel):
     updated_at: datetime
     status: ArticleStatus # 文章状态，使用ArticleStatus枚举类型表示
     published_at: datetime | None   # 文章发布时间，datetime类型或None（表示未发布）
+    slug: str
 
 # 文章修改模型
 class ArticleUpdate(BaseModel):
     title: str = Field(min_length=1,max_length=200) 
     content: str = Field(min_length=1)
     status: ArticleStatus = ArticleStatus.DRAFT
+    slug: str | None = Field(
+    default=None,
+    max_length=220,
+    )
 
 class ArticleListResponse(BaseModel):
 

@@ -6,6 +6,8 @@ from fastapi import (
     Response,
     status,
 )
+import re
+from uuid import uuid4
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from datetime import datetime, timezone
@@ -26,6 +28,58 @@ app = FastAPI(
     title="InsightBlog API",  # API的标题
     version="0.1.0",  # API的版本号
 )
+
+# 增加 Slug 生成函数
+def make_slug(value: str) -> str:
+    slug = value.strip().lower()
+
+    slug = re.sub(
+        r"[^\w\s-]",
+        "",
+        slug,
+        flags=re.UNICODE,
+    )
+
+    slug = re.sub(
+        r"[\s_-]+",
+        "-",
+        slug,
+    )
+
+    slug = slug.strip("-")
+
+    if not slug:
+        slug = f"article-{uuid4().hex[:8]}"
+
+    return slug
+
+# 增加唯一Slug生成函数
+def create_unique_article_slug(
+    db: Session,
+    value: str,
+    current_article_id: int | None = None,
+) -> str:
+    base_slug = make_slug(value)
+    candidate = base_slug
+    number = 2
+
+    while True:
+        statement = select(models.Article).where(
+            models.Article.slug == candidate
+        )
+
+        if current_article_id is not None:
+            statement = statement.where(
+                models.Article.id != current_article_id
+            )
+
+        existing_article = db.scalar(statement)
+
+        if existing_article is None:
+            return candidate
+
+        candidate = f"{base_slug}-{number}"
+        number += 1
 
 
 # 定义根路径的路由处理函数，返回欢迎信息
@@ -56,11 +110,13 @@ def create_article(  # 定义创建文章的函数
 
     article = models.Article(  # 创建Article模型实例
         title = article_data.title,  # 从article_data中获取title赋值给article
+        slug=create_unique_article_slug(
+            db,
+            article_data.slug or article_data.title,
+        ),# 如果客户端没有提供 Slug，就会根据标题自动生成。
         content = article_data.content,  # 从article_data中获取content赋值给article
-# 设置文章状态为从article_data中获取的状态
-        status=article_data.status,
-# 设置文章发布时间为published_at变量
-        published_at=published_at,
+        status=article_data.status, # 设置文章状态为从article_data中获取的状态
+        published_at=published_at, # 设置文章发布时间为published_at变量
     )
 
     db.add(article)  # 将article添加到数据库会话
@@ -70,6 +126,7 @@ def create_article(  # 定义创建文章的函数
     db.refresh(article)  # 刷新article实例，从数据库中获取最新数据
 
     return article  # 返回创建的article对象
+
 
 # 获取全部文章列表
 @app.get(
@@ -159,8 +216,14 @@ def update_article(
             detail = '文章不存在',
         )
     
-    # 更新文章的标题和内容
+    # 更新文章的标题、内容、slug
     article.title = article_data.title
+
+    article.slug = create_unique_article_slug(
+    db,
+    article_data.slug or article_data.title,
+    current_article_id=article.id,
+)
     article.content = article_data.content
 
     if (
@@ -219,6 +282,28 @@ def get_article(
 
     return article
 
+# 根据Slug获取文章
+@app.get(
+    "/articles/slug/{article_slug}",
+    response_model=ArticleResponse,
+)
+def get_article_by_slug(
+    article_slug: str,
+    db: Session = Depends(get_db),
+):
+    statement = select(models.Article).where(
+        models.Article.slug == article_slug
+    )
+
+    article = db.scalar(statement)
+
+    if article is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="文章不存在",
+        )
+
+    return article
 # 发布文章的接口
 @app.patch(
     "/articles/{article_id}/publish",

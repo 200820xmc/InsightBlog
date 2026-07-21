@@ -18,6 +18,14 @@ class Article(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)  # 定义id列，类型为整数，为主键
     title: Mapped[str] = mapped_column(String(200), nullable = False)  # 定义title列，类型为字符串，最大长度200，不可为空
+    
+    # 文章URL友好标识，用于生成文章访问链接
+    slug: Mapped[str] = mapped_column(
+        String(220),        # 字符串类型，最大长度220
+        unique=True,        # 唯一约束，保证每篇文章有独立URL
+        index=True,         # 创建索引，加速按slug查询
+        nullable=False,     # 不可为空，每篇文章必须有slug
+    )
     content: Mapped[str] = mapped_column(Text, nullable=False)
 
     # 创建时间
@@ -29,7 +37,7 @@ class Article(Base):
 
     # 定义一个名为updated_at的列，类型为datetime
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime,  # 列的数据类型为DateTime
+        DateTime,  # 列的数据类型为 DateTime
         server_default=func.now(),  # 设置服务器默认值为当前时间
         onupdate=func.now(),  # 在记录更新时自动设置为当前时间
         nullable=False,  
