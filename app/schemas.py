@@ -19,6 +19,7 @@ class ArticleResponse(BaseModel):
     title: str
     content: str
     created_at: datetime
+    updated_at: datetime
 
 # 文章修改模型
 class ArticleUpdate(BaseModel):
