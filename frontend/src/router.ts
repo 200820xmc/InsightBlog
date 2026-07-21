@@ -4,13 +4,24 @@ import {
   type RouteRecordRaw,
 } from "vue-router";
 
-// 当前阶段只配置首页和 404 页面。
-// 文章、归档、分类等路由将在对应功能阶段加入。
+// 页面按功能拆分并使用懒加载，避免首页一次加载全部代码。
 const routes: RouteRecordRaw[] = [
   {
     path: "/",
     name: "home",
     component: () => import("./views/HomeView.vue"),
+  },
+  {
+    path: "/articles/:slug",
+    name: "article-detail",
+    component: () => import("./views/ArticleDetailView.vue"),
+    // 将路由 slug 作为普通组件属性，降低页面与路由实例的耦合。
+    props: true,
+  },
+  {
+    path: "/search",
+    name: "search",
+    component: () => import("./views/SearchView.vue"),
   },
   {
     path: "/archives",
@@ -24,20 +35,14 @@ const routes: RouteRecordRaw[] = [
   {
     path: "/categories",
     name: "categories",
-    component: () => import("./views/SectionPlaceholderView.vue"),
-    props: {
-      title: "文章分类",
-      description: "后续将在这里展示全部分类和对应文章。",
-    },
+    component: () => import("./views/TaxonomyView.vue"),
+    props: { kind: "category" },
   },
   {
     path: "/tags",
     name: "tags",
-    component: () => import("./views/SectionPlaceholderView.vue"),
-    props: {
-      title: "文章标签",
-      description: "后续将在这里展示标签及其关联文章。",
-    },
+    component: () => import("./views/TaxonomyView.vue"),
+    props: { kind: "tag" },
   },
   {
     path: "/about",

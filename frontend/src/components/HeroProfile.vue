@@ -1,6 +1,16 @@
 <script setup lang="ts">
+import { onMounted } from "vue";
+
+import { useBlogStore } from "../stores/blog";
 import BlogStats from "./BlogStats.vue";
 import SocialLinks from "./SocialLinks.vue";
+
+const blogStore = useBlogStore();
+
+// 首页挂载后加载真实的公开博客统计。
+onMounted(() => {
+  void blogStore.loadBlogStats();
+});
 </script>
 
 <template>
@@ -23,7 +33,11 @@ import SocialLinks from "./SocialLinks.vue";
       <SocialLinks />
     </div>
 
-    <BlogStats />
+    <BlogStats
+      :article-count="blogStore.articleCount"
+      :category-count="blogStore.categoryCount"
+      :tag-count="blogStore.tagCount"
+    />
   </section>
 </template>
 

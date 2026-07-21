@@ -10,6 +10,7 @@ from fastapi import (
     Response,
     status,
 )
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from app import models
@@ -30,6 +31,19 @@ Base.metadata.create_all(bind=engine)
 app = FastAPI(
     title="InsightBlog API",  # API的标题
     version="0.2.5",  # API的版本号
+)
+
+# 允许本地 Vue 开发服务器读取公开博客接口。
+# 当前博客没有登录功能，因此暂不允许携带认证凭据。
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=False,
+    allow_methods=["GET", "OPTIONS"],
+    allow_headers=["*"],
 )
 
 # 增加 Slug 生成函数
@@ -528,7 +542,9 @@ def get_article_by_slug(
     db: Session = Depends(get_db),
 ):
     statement = select(models.Article).where(
-        models.Article.slug == article_slug
+        models.Article.slug == article_slug,
+        # 公开详情接口只返回已发布文章，避免通过猜测 Slug 读取草稿。
+        models.Article.status == models.ArticleStatus.PUBLISHED,
     )
 
     article = db.scalar(statement)
