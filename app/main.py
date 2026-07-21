@@ -808,9 +808,10 @@ def get_article_neighbors(
     )
 
     return ArticleNavigationResponse(
-        previous=previous,
-        next=next_article,
+        previous=ArticleResponse.model_validate(previous) if previous else None,
+        next=ArticleResponse.model_validate(next_article) if next_article else None,
     )
+
 # 发布文章的接口
 @app.patch(
     "/articles/{article_id}/publish",
