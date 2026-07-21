@@ -1,31 +1,54 @@
 from datetime import datetime, timezone
+from email.utils import format_datetime
+from html import escape
+import os
 import re
+from urllib.parse import quote
 from uuid import uuid4
 
 from fastapi import (
     Depends,
     FastAPI,
+    Header,
     HTTPException,
     Query,
     Response,
     status,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select, func
-from sqlalchemy.orm import Session
+from dotenv import load_dotenv
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session, selectinload
 from app import models
-from app.database import Base, engine, get_db
+from app.cache import article_detail_cache, invalidate_content_caches
+from app.database import Base, IS_PRODUCTION, engine, get_db
+from app.engagement import router as engagement_router
 from app.schemas import (
     ArticleCreate,
     ArticleListResponse,
+    ArticleNavigationResponse,
     ArticleResponse,
     ArticleUpdate,
+    ArchiveArticleResponse,
     CategoryCreate,
     CategoryResponse,
     TagCreate,
     TagResponse,
 )
-Base.metadata.create_all(bind=engine)
+from app.security import require_admin, validate_admin_token
+
+# ArticleResponse 会读取分类和标签；统一批量加载，避免列表序列化时逐篇懒加载。
+ARTICLE_RELATION_OPTIONS = (
+    selectinload(models.Article.category),
+    selectinload(models.Article.tags),
+)
+
+# 本地开发保持开箱即用；生产数据库结构只能通过 Alembic 迁移变更。
+if not IS_PRODUCTION:
+    Base.metadata.create_all(bind=engine)
+
+# 本地开发时读取根目录 .env；生产环境仍可直接注入系统环境变量。
+load_dotenv()
 
 # 创建FastAPI应用实例，并设置API的标题和版本号
 app = FastAPI(
@@ -42,9 +65,13 @@ app.add_middleware(
         "http://127.0.0.1:5173",
     ],
     allow_credentials=False,
-    allow_methods=["GET", "OPTIONS"],
+    allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(engagement_router)
+
+SITE_URL = os.getenv("SITE_URL", "http://localhost:5173").rstrip("/")
 
 # 增加 Slug 生成函数
 def make_slug(value: str) -> str:
@@ -196,8 +223,10 @@ def read_root():  # 根路径处理函数
 
 # 定义健康检查路径的路由处理函数
 @app.get("/health")  # 使用GET方法处理/health路径的请求
-def health_check():
-    return {"status": "ok"}
+def health_check(db: Session = Depends(get_db)):
+    # 实际访问数据库，让部署平台能发现数据库断连，而不是返回固定结果。
+    db.execute(text("SELECT 1"))
+    return {"status": "ok", "database": "connected"}
 
 
 # 创建分类
@@ -209,6 +238,7 @@ def health_check():
 def create_category(
     category_data: CategoryCreate,
     db: Session = Depends(get_db),
+    _admin: None = Depends(require_admin),
 ):
     existing_category = db.scalar(
         select(models.Category).where(
@@ -250,6 +280,21 @@ def list_categories(db: Session = Depends(get_db)):
     return list(db.scalars(statement).all())
 
 
+@app.delete("/categories/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_category(
+    category_id: int,
+    db: Session = Depends(get_db),
+    _admin: None = Depends(require_admin),
+):
+    category = db.get(models.Category, category_id)
+    if category is None:
+        raise HTTPException(status_code=404, detail="分类不存在")
+    db.delete(category)
+    db.commit()
+    invalidate_content_caches()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 # 创建标签
 @app.post(
     "/tags",
@@ -259,6 +304,7 @@ def list_categories(db: Session = Depends(get_db)):
 def create_tag(
     tag_data: TagCreate,
     db: Session = Depends(get_db),
+    _admin: None = Depends(require_admin),
 ):
     existing_tag = db.scalar(
         select(models.Tag).where(
@@ -299,6 +345,21 @@ def list_tags(db: Session = Depends(get_db)):
 
     return list(db.scalars(statement).all())
 
+
+@app.delete("/tags/{tag_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_tag(
+    tag_id: int,
+    db: Session = Depends(get_db),
+    _admin: None = Depends(require_admin),
+):
+    tag = db.get(models.Tag, tag_id)
+    if tag is None:
+        raise HTTPException(status_code=404, detail="标签不存在")
+    db.delete(tag)
+    db.commit()
+    invalidate_content_caches()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
 # 创建文章
 @app.post(  # 使用FastAPI的装饰器定义一个POST请求路由
     '/articles',  # 路由路径为'/articles'
@@ -308,6 +369,7 @@ def list_tags(db: Session = Depends(get_db)):
 def create_article(  # 定义创建文章的函数
     article_data : ArticleCreate,  # 定义参数article_data，类型为ArticleCreate
     db: Session = Depends(get_db),  # 定义数据库会话db，依赖get_db函数获取
+    _admin: None = Depends(require_admin),
 ):
     published_at = None
 
@@ -340,6 +402,7 @@ def create_article(  # 定义创建文章的函数
     
     
     db.commit()  # 提交数据库会话
+    invalidate_content_caches()
     db.refresh(article)  # 刷新article实例，从数据库中获取最新数据
 
     return article  # 返回创建的article对象
@@ -361,8 +424,8 @@ def list_articles(
     description="根据文章标题搜索",
     ),
 
-    article_status: models.ArticleStatus | None = Query(
-        default=None,
+    article_status: models.ArticleStatus = Query(
+        default=models.ArticleStatus.PUBLISHED,
         alias="status",
         description="根据文章状态筛选",
     ),
@@ -379,10 +442,16 @@ def list_articles(
         description="根据文章标签筛选",
     ),
 
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+
     #从数据库获取
     db: Session = Depends(get_db),
 ):
     filters = []
+
+    # 草稿列表只允许管理端读取；公开请求始终默认只返回已发布文章。
+    if article_status != models.ArticleStatus.PUBLISHED:
+        validate_admin_token(x_admin_token)
 
     if keyword:
         cleaned_keyword = keyword.strip()
@@ -394,10 +463,7 @@ def list_articles(
                 )
             )
 
-    if article_status is not None:
-        filters.append(
-            models.Article.status == article_status
-        ) 
+    filters.append(models.Article.status == article_status)
 
     if category_id is not None:
         filters.append(
@@ -416,6 +482,7 @@ def list_articles(
 
     statement = (
         select(models.Article)
+        .options(*ARTICLE_RELATION_OPTIONS)
         .where(*filters)
         .order_by(models.Article.id.desc())
         .offset(offset)
@@ -438,15 +505,138 @@ def list_articles(
         pages=pages,
     )
 
+
+@app.get(
+    "/archive",
+    response_model=list[ArchiveArticleResponse],
+)
+def get_article_archive(db: Session = Depends(get_db)):
+    """返回全部已发布文章的轻量归档数据。"""
+
+    statement = (
+        select(models.Article)
+        .where(models.Article.status == models.ArticleStatus.PUBLISHED)
+        .order_by(
+            models.Article.published_at.desc(),
+            models.Article.id.desc(),
+        )
+    )
+
+    return list(db.scalars(statement).all())
+
+
+@app.get("/random-article", response_model=ArchiveArticleResponse)
+def get_random_article(db: Session = Depends(get_db)):
+    article = db.scalar(
+        select(models.Article)
+        .where(models.Article.status == models.ArticleStatus.PUBLISHED)
+        .order_by(func.random())
+        .limit(1)
+    )
+    if article is None:
+        raise HTTPException(status_code=404, detail="还没有已发布文章")
+    return article
+
+
+def format_rss_date(value: datetime | None) -> str:
+    """将数据库时间转换为 RSS 要求的 RFC 2822 格式。"""
+
+    date = value or datetime.now(timezone.utc)
+    if date.tzinfo is None:
+        date = date.replace(tzinfo=timezone.utc)
+    return format_datetime(date, usegmt=True)
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+def get_sitemap(db: Session = Depends(get_db)):
+    """动态生成包含固定页面和已发布文章的站点地图。"""
+
+    articles = list(
+        db.scalars(
+            select(models.Article)
+            .where(models.Article.status == models.ArticleStatus.PUBLISHED)
+            .order_by(models.Article.id.desc())
+        ).all()
+    )
+    fixed_paths = ["", "/archives", "/categories", "/tags", "/about"]
+    urls = [
+        f"<url><loc>{escape(SITE_URL + path)}</loc></url>"
+        for path in fixed_paths
+    ]
+
+    for article in articles:
+        location = f"{SITE_URL}/articles/{quote(article.slug)}"
+        last_modified = article.updated_at.date().isoformat()
+        urls.append(
+            "<url>"
+            f"<loc>{escape(location)}</loc>"
+            f"<lastmod>{last_modified}</lastmod>"
+            "</url>"
+        )
+
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        + "".join(urls)
+        + "</urlset>"
+    )
+    return Response(content=xml, media_type="application/xml")
+
+
+@app.get("/rss.xml", include_in_schema=False)
+def get_rss_feed(db: Session = Depends(get_db)):
+    """生成最近 20 篇已发布文章的 RSS 2.0 订阅源。"""
+
+    articles = list(
+        db.scalars(
+            select(models.Article)
+            .where(models.Article.status == models.ArticleStatus.PUBLISHED)
+            .order_by(models.Article.published_at.desc(), models.Article.id.desc())
+            .limit(20)
+        ).all()
+    )
+    items = []
+
+    for article in articles:
+        link = f"{SITE_URL}/articles/{quote(article.slug)}"
+        summary = re.sub(r"[#>*_`~\[\]()!-]", " ", article.content)
+        summary = re.sub(r"\s+", " ", summary).strip()[:200]
+        items.append(
+            "<item>"
+            f"<title>{escape(article.title)}</title>"
+            f"<link>{escape(link)}</link>"
+            f"<guid>{escape(link)}</guid>"
+            f"<pubDate>{format_rss_date(article.published_at)}</pubDate>"
+            f"<description>{escape(summary)}</description>"
+            "</item>"
+        )
+
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        "<rss version=\"2.0\"><channel>"
+        "<title>InsightBlog</title>"
+        f"<link>{escape(SITE_URL)}</link>"
+        "<description>记录技术实践、学习过程与个人思考。</description>"
+        '<language>zh-CN</language>'
+        + "".join(items)
+        + "</channel></rss>"
+    )
+    return Response(content=xml, media_type="application/rss+xml")
+
 # 修改文章
 @app.put('/articles/{article_id}', response_model=ArticleResponse)
 def update_article(
     article_id: int,  # 路径参数，表示要更新的文章ID
     article_data: ArticleUpdate,  # 请求体参数，包含要更新的文章数据
     db: Session = Depends(get_db),  # 依赖注入，获取数据库会话
+    _admin: None = Depends(require_admin),
 ):
     # 根据ID从数据库中获取文章
-    article = db.get(models.Article, article_id)
+    article = db.get(
+        models.Article,
+        article_id,
+        options=ARTICLE_RELATION_OPTIONS,
+    )
 
     # 检查文章是否存在，如果不存在则抛出404异常
     if article is  None:
@@ -489,6 +679,7 @@ def update_article(
     
     # 提交数据库事务并刷新文章对象
     db.commit()
+    invalidate_content_caches()
     db.refresh(article)
 
     # 返回更新后的文章
@@ -502,6 +693,7 @@ def update_article(
 def delete_article(
     article_id: int,
     db: Session = Depends(get_db),
+    _admin: None = Depends(require_admin),
 ):
     article = db.get(models.Article, article_id)
 
@@ -513,6 +705,7 @@ def delete_article(
 
     db.delete(article)
     db.commit()
+    invalidate_content_caches()
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -521,8 +714,13 @@ def delete_article(
 def get_article(
     article_id: int,
     db: Session = Depends(get_db),
+    _admin: None = Depends(require_admin),
 ):
-    article = db.get(models.Article, article_id)
+    article = db.get(
+        models.Article,
+        article_id,
+        options=ARTICLE_RELATION_OPTIONS,
+    )
 
     if article is None:
         raise HTTPException(
@@ -541,21 +739,78 @@ def get_article_by_slug(
     article_slug: str,
     db: Session = Depends(get_db),
 ):
-    statement = select(models.Article).where(
-        models.Article.slug == article_slug,
-        # 公开详情接口只返回已发布文章，避免通过猜测 Slug 读取草稿。
-        models.Article.status == models.ArticleStatus.PUBLISHED,
+    def load_article() -> ArticleResponse:
+        statement = (
+            select(models.Article)
+            .options(*ARTICLE_RELATION_OPTIONS)
+            .where(
+                models.Article.slug == article_slug,
+                # 公开详情接口只返回已发布文章，避免通过猜测 Slug 读取草稿。
+                models.Article.status == models.ArticleStatus.PUBLISHED,
+            )
+        )
+        article = db.scalar(statement)
+
+        if article is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="文章不存在",
+            )
+        return ArticleResponse.model_validate(article)
+
+    return article_detail_cache.get_or_create(article_slug, load_article)
+
+
+@app.get(
+    "/articles/{article_id}/neighbors",
+    response_model=ArticleNavigationResponse,
+)
+def get_article_neighbors(
+    article_id: int,
+    db: Session = Depends(get_db),
+):
+    """获取一篇已发布文章前后的相邻文章。"""
+
+    current = db.scalar(
+        select(models.Article)
+        .options(*ARTICLE_RELATION_OPTIONS)
+        .where(
+            models.Article.id == article_id,
+            models.Article.status == models.ArticleStatus.PUBLISHED,
+        )
     )
 
-    article = db.scalar(statement)
-
-    if article is None:
+    if current is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="文章不存在",
+            detail="文章不存在或尚未发布",
         )
 
-    return article
+    previous = db.scalar(
+        select(models.Article)
+        .options(*ARTICLE_RELATION_OPTIONS)
+        .where(
+            models.Article.status == models.ArticleStatus.PUBLISHED,
+            models.Article.id < article_id,
+        )
+        .order_by(models.Article.id.desc())
+        .limit(1)
+    )
+    next_article = db.scalar(
+        select(models.Article)
+        .options(*ARTICLE_RELATION_OPTIONS)
+        .where(
+            models.Article.status == models.ArticleStatus.PUBLISHED,
+            models.Article.id > article_id,
+        )
+        .order_by(models.Article.id.asc())
+        .limit(1)
+    )
+
+    return ArticleNavigationResponse(
+        previous=previous,
+        next=next_article,
+    )
 # 发布文章的接口
 @app.patch(
     "/articles/{article_id}/publish",
@@ -564,6 +819,7 @@ def get_article_by_slug(
 def publish_article(
     article_id: int,
     db: Session = Depends(get_db),
+    _admin: None = Depends(require_admin),
 ):
     article = db.get(models.Article, article_id)
 
@@ -579,6 +835,7 @@ def publish_article(
         article.published_at = datetime.now(timezone.utc)
 
     db.commit()
+    invalidate_content_caches()
     db.refresh(article)
 
     return article
@@ -591,6 +848,7 @@ def publish_article(
 def unpublish_article(
     article_id: int,
     db: Session = Depends(get_db),
+    _admin: None = Depends(require_admin),
 ):
     article = db.get(models.Article, article_id)
 
@@ -604,6 +862,7 @@ def unpublish_article(
     article.published_at = None
 
     db.commit()
+    invalidate_content_caches()
     db.refresh(article)
 
     return article

@@ -36,3 +36,25 @@ export interface ArticleQueryParams {
   category_id?: number;
   tag_id?: number;
 }
+
+// 文章详情页底部的相邻文章导航。
+export interface ArticleNavigation {
+  previous: Article | null;
+  next: Article | null;
+}
+
+// Markdown 正文生成的目录条目。
+export interface ArticleHeading {
+  id: string;
+  text: string;
+  level: 2 | 3;
+}
+
+export interface ArticleMutation {
+  title: string;
+  content: string;
+  status: ArticleStatus;
+  slug?: string;
+  category_id: number | null;
+  tag_ids: number[];
+}

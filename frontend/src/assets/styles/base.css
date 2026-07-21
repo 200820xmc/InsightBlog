@@ -32,10 +32,12 @@ body {
    * 用户系统中没有该字体时自动使用后备字体。
    */
   font-family:
+    "LXGW WenKai",
     "LXGW WenKai Screen",
     "霞鹜文楷",
     "Microsoft YaHei",
     sans-serif;
+  font-weight: 500;
 
   font-synthesis: none;
   text-rendering: optimizeLegibility;

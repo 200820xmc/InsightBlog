@@ -1,6 +1,7 @@
 import type {
   Article,
   ArticleListResponse,
+  ArticleNavigation,
   ArticleQueryParams,
 } from "../types/article";
 import request from "./request";
@@ -12,6 +13,17 @@ export async function getArticles(
   const response = await request.get<ArticleListResponse>(
     "/articles",
     { params },
+  );
+
+  return response.data;
+}
+
+// 获取已发布文章的上一篇和下一篇。
+export async function getArticleNavigation(
+  articleId: number,
+): Promise<ArticleNavigation> {
+  const response = await request.get<ArticleNavigation>(
+    `/articles/${articleId}/neighbors`,
   );
 
   return response.data;

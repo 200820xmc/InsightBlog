@@ -84,3 +84,48 @@ class ArticleListResponse(BaseModel):
     page: int  # 当前页码
     page_size: int  # 每页显示的文章数量
     pages: int  # 总页数
+
+
+class ArchiveArticleResponse(BaseModel):
+    """归档页只返回列表展示所需字段，避免传输完整正文。"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+    slug: str
+    published_at: datetime | None
+    created_at: datetime
+    category: CategoryResponse | None
+
+
+class ArticleNavigationResponse(BaseModel):
+    """文章详情页的上一篇和下一篇。"""
+
+    previous: ArticleResponse | None
+    next: ArticleResponse | None
+
+
+class VisitorAction(BaseModel):
+    visitor_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class CommentCreate(VisitorAction):
+    content: str = Field(min_length=1, max_length=1000)
+
+
+class CommentResponse(BaseModel):
+    id: int
+    article_id: int
+    visitor_name: str
+    content: str
+    created_at: datetime
+    like_count: int
+    liked: bool = False
+
+
+class EngagementResponse(BaseModel):
+    view_count: int
+    like_count: int
+    comment_count: int
+    liked: bool

@@ -6,8 +6,6 @@ const navigationItems = [
   { label: "首页", to: "/" },
   { label: "搜索", to: "/search" },
   { label: "归档", to: "/archives" },
-  { label: "分类", to: "/categories" },
-  { label: "标签", to: "/tags" },
   { label: "关于", to: "/about" },
 ];
 </script>

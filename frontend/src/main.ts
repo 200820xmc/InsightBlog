@@ -5,6 +5,8 @@ import App from "./App.vue";
 import router from "./router";
 import { useThemeStore } from "./stores/theme";
 
+import "@fontsource/lxgw-wenkai/500.css";
+
 import "./assets/styles/variables.css";
 import "./assets/styles/base.css";
 

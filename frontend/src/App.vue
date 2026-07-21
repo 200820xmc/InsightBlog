@@ -1,17 +1,23 @@
 <script setup lang="ts">
+import { computed } from "vue";
+import { useRoute } from "vue-router";
+
 import SiteFooter from "./components/SiteFooter.vue";
 import SiteHeader from "./components/SiteHeader.vue";
+
+const route = useRoute();
+const isAdminLayout = computed(() => route.meta.layout === "admin");
 </script>
 
 <template>
   <div class="app-shell">
-    <SiteHeader />
+    <SiteHeader v-if="!isAdminLayout" />
 
-    <main class="main-content">
+    <main :class="{ 'main-content': !isAdminLayout, 'admin-main': isAdminLayout }">
       <RouterView />
     </main>
 
-    <SiteFooter />
+    <SiteFooter v-if="!isAdminLayout" />
   </div>
 </template>
 
@@ -29,6 +35,11 @@ import SiteHeader from "./components/SiteHeader.vue";
   );
   margin: 0 auto;
   padding: 24px;
+  flex: 1;
+}
+
+.admin-main {
+  width: 100%;
   flex: 1;
 }
 

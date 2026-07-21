@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { apiBaseUrl } from "../api/request";
+
 const currentYear = new Date().getFullYear();
+const rssUrl = `${apiBaseUrl}/rss.xml`;
 </script>
 
 <template>
@@ -8,7 +11,7 @@ const currentYear = new Date().getFullYear();
       © {{ currentYear }} InsightBlog · Powered by FastAPI & Vue 3
     </p>
     <p class="footer-quote">
-      认真记录，持续构建。
+      认真记录，持续构建 · <a :href="rssUrl" target="_blank" rel="noreferrer">RSS</a>
     </p>
   </footer>
 </template>
@@ -31,5 +34,9 @@ const currentYear = new Date().getFullYear();
 
 .footer-quote {
   margin-top: 4px !important;
+}
+
+a:hover {
+  color: var(--color-accent);
 }
 </style>

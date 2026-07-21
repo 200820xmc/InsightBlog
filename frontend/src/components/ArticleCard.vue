@@ -48,7 +48,7 @@ const publishedDate = computed(() => {
 <template>
   <article class="article-card">
     <RouterLink
-      class="article-link"
+      class="article-content"
       :to="`/articles/${article.slug}`"
       :aria-label="`阅读文章：${article.title}`"
     >
@@ -63,23 +63,29 @@ const publishedDate = computed(() => {
       <h3>{{ article.title }}</h3>
       <p class="article-excerpt">{{ excerpt }}</p>
 
-      <div
-        v-if="article.category || article.tags.length"
-        class="article-taxonomy"
-        aria-label="文章分类和标签"
-      >
-        <span v-if="article.category" class="category">
-          {{ article.category.name }}
-        </span>
-        <span
-          v-for="tag in article.tags"
-          :key="tag.id"
-          class="tag"
-        >
-          #{{ tag.name }}
-        </span>
-      </div>
     </RouterLink>
+
+    <div
+      v-if="article.category || article.tags.length"
+      class="article-taxonomy"
+      aria-label="文章分类和标签"
+    >
+      <RouterLink
+        v-if="article.category"
+        class="category"
+        :to="{ name: 'categories', query: { category: article.category.slug } }"
+      >
+        {{ article.category.name }}
+      </RouterLink>
+      <RouterLink
+        v-for="tag in article.tags"
+        :key="tag.id"
+        class="tag"
+        :to="{ name: 'tags', query: { tag: tag.slug } }"
+      >
+        #{{ tag.name }}
+      </RouterLink>
+    </div>
   </article>
 </template>
 
@@ -100,9 +106,9 @@ const publishedDate = computed(() => {
   transform: translateY(-3px);
 }
 
-.article-link {
+.article-content {
   display: block;
-  padding: 24px;
+  padding: 28px 28px 0;
 }
 
 .article-meta {
@@ -134,7 +140,7 @@ h3 {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 18px;
+  padding: 18px 28px 28px;
   font-size: 13px;
 }
 
@@ -154,9 +160,18 @@ h3 {
   color: var(--color-text-secondary);
 }
 
+.category:hover,
+.tag:hover {
+  color: var(--color-accent);
+}
+
 @media (max-width: 560px) {
-  .article-link {
-    padding: 20px;
+  .article-content {
+    padding: 22px 22px 0;
+  }
+
+  .article-taxonomy {
+    padding: 16px 22px 22px;
   }
 }
 </style>

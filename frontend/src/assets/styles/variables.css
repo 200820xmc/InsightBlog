@@ -3,20 +3,20 @@
  * 暗色主题通过 html[data-theme="dark"] 覆盖。
  */
 :root {
-  --color-background: #f7f7f4;
+  --color-background: #f4f4f4;
   --color-surface: #ffffff;
   --color-surface-hover: #f1f1ee;
 
-  --color-heading: #1d1e20;
-  --color-text: #303236;
-  --color-text-secondary: #6b6d72;
-  --color-border: #dfdfe1;
+  --color-heading: #222222;
+  --color-text: #4a4a4a;
+  --color-text-secondary: #767676;
+  --color-border: #e1e1e1;
 
-  --color-accent: #d95f75;
-  --color-accent-hover: #bf4a60;
+  --color-accent: #e28e99;
+  --color-accent-hover: #d57684;
 
-  --content-width: 768px;
-  --article-width: 720px;
+  --content-width: 1080px;
+  --article-width: 860px;
 
   --radius-small: 8px;
   --radius-medium: 12px;

@@ -1,10 +1,18 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 
-import { getArticleBySlug } from "../api/articles";
+import { getArticleBySlug, getArticleNavigation } from "../api/articles";
+import BackToTop from "../components/BackToTop.vue";
+import ArticleInteraction from "../components/ArticleInteraction.vue";
 import ContentState from "../components/ContentState.vue";
 import MarkdownContent from "../components/MarkdownContent.vue";
-import type { Article } from "../types/article";
+import TableOfContents from "../components/TableOfContents.vue";
+import type {
+  Article,
+  ArticleHeading,
+  ArticleNavigation,
+} from "../types/article";
+import { updatePageMeta } from "../utils/pageMeta";
 
 const props = defineProps<{
   slug: string;
@@ -13,6 +21,8 @@ const props = defineProps<{
 const article = ref<Article | null>(null);
 const loading = ref(false);
 const error = ref<string | null>(null);
+const navigation = ref<ArticleNavigation>({ previous: null, next: null });
+const headings = ref<ArticleHeading[]>([]);
 
 const publishedDate = computed(() => {
   if (!article.value) {
@@ -42,9 +52,29 @@ async function loadArticle(slug: string): Promise<void> {
   loading.value = true;
   error.value = null;
   article.value = null;
+  navigation.value = { previous: null, next: null };
+  headings.value = [];
 
   try {
-    article.value = await getArticleBySlug(slug);
+    const result = await getArticleBySlug(slug);
+    article.value = result;
+    const description = result.content
+      .replace(/[#>*_`~\[\]()!-]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 150);
+    updatePageMeta(
+      result.title,
+      description || "阅读 InsightBlog 文章。",
+      "article",
+    );
+
+    // 相邻文章失败不应阻止正文阅读，因此单独降级处理。
+    try {
+      navigation.value = await getArticleNavigation(result.id);
+    } catch {
+      navigation.value = { previous: null, next: null };
+    }
   } catch {
     error.value = "文章不存在、尚未发布，或者博客服务暂时不可用。";
   } finally {
@@ -108,8 +138,41 @@ watch(
         </div>
       </header>
 
-      <MarkdownContent :content="article.content" />
+      <TableOfContents :headings="headings" />
+      <MarkdownContent
+        :content="article.content"
+        @headings="headings = $event"
+      />
+
+      <nav
+        v-if="navigation.previous || navigation.next"
+        class="article-navigation"
+        aria-label="相邻文章"
+      >
+        <RouterLink
+          v-if="navigation.previous"
+          :to="`/articles/${navigation.previous.slug}`"
+          class="previous"
+        >
+          <span>上一篇</span>
+          {{ navigation.previous.title }}
+        </RouterLink>
+        <span v-else></span>
+
+        <RouterLink
+          v-if="navigation.next"
+          :to="`/articles/${navigation.next.slug}`"
+          class="next"
+        >
+          <span>下一篇</span>
+          {{ navigation.next.title }}
+        </RouterLink>
+      </nav>
+
+      <ArticleInteraction :article-id="article.id" />
     </article>
+
+    <BackToTop />
   </section>
 </template>
 
@@ -180,9 +243,48 @@ h1 {
   margin-top: 24px;
 }
 
+.article-navigation {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 54px;
+  padding-top: 28px;
+  border-top: 1px solid var(--color-border);
+}
+
+.article-navigation a {
+  display: flex;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  flex-direction: column;
+  color: var(--color-heading);
+  background: var(--color-surface);
+  transition: border-color var(--transition-fast);
+}
+
+.article-navigation a:hover {
+  border-color: var(--color-accent);
+}
+
+.article-navigation span {
+  margin-bottom: 5px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.article-navigation .next {
+  text-align: right;
+}
+
 @media (max-width: 640px) {
   .article-page {
     padding-top: 28px;
+  }
+
+  .article-navigation {
+    grid-template-columns: 1fr;
   }
 }
 </style>

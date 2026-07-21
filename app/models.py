@@ -1,8 +1,8 @@
 # 创建文章数据模型
 
-from datetime import datetime  # 导入datetime类，用于处理日期和时间
+from datetime import date, datetime  # 导入日期时间类
 from enum import Enum as PythonEnum
-from sqlalchemy import Column, DateTime, Enum, ForeignKey, String, Table, Text, func  # 从sqlalchemy导入各种数据类型和函数
+from sqlalchemy import Boolean, Column, Date, DateTime, Enum, ForeignKey, String, Table, Text, UniqueConstraint, func, true  # 从sqlalchemy导入各种数据类型和函数
 from sqlalchemy.orm import Mapped, mapped_column, relationship  # 从sqlalchemy.orm导入类型映射和列映射
 
 from app.database import Base  # 从应用数据库模块导入Base类
@@ -141,4 +141,93 @@ class Article(Base):
     tags: Mapped[list[Tag]] = relationship(
         secondary=article_tags,
         back_populates="articles",
+    )
+
+
+class ArticleView(Base):
+    """同一访客每天访问同一文章只记录一次。"""
+
+    __tablename__ = "article_views"
+    __table_args__ = (
+        UniqueConstraint(
+            "article_id",
+            "visitor_hash",
+            "view_date",
+            name="uq_article_view_daily",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    article_id: Mapped[int] = mapped_column(
+        ForeignKey("articles.id", ondelete="CASCADE"),
+        index=True,
+    )
+    visitor_hash: Mapped[str] = mapped_column(String(64), index=True)
+    view_date: Mapped[date] = mapped_column(Date, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
+class ArticleLike(Base):
+    __tablename__ = "article_likes"
+    __table_args__ = (
+        UniqueConstraint("article_id", "visitor_hash", name="uq_article_like"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    article_id: Mapped[int] = mapped_column(
+        ForeignKey("articles.id", ondelete="CASCADE"),
+        index=True,
+    )
+    visitor_hash: Mapped[str] = mapped_column(String(64), index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
+class Comment(Base):
+    __tablename__ = "comments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    article_id: Mapped[int] = mapped_column(
+        ForeignKey("articles.id", ondelete="CASCADE"),
+        index=True,
+    )
+    visitor_hash: Mapped[str] = mapped_column(String(64), index=True)
+    visitor_name: Mapped[str] = mapped_column(String(40), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    is_visible: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        server_default=true(),
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
+class CommentLike(Base):
+    __tablename__ = "comment_likes"
+    __table_args__ = (
+        UniqueConstraint("comment_id", "visitor_hash", name="uq_comment_like"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    comment_id: Mapped[int] = mapped_column(
+        ForeignKey("comments.id", ondelete="CASCADE"),
+        index=True,
+    )
+    visitor_hash: Mapped[str] = mapped_column(String(64), index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
     )
