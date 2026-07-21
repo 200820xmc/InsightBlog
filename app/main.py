@@ -39,6 +39,7 @@ def read_root():  # 根路径处理函数
 def health_check():
     return {"status": "ok"}
 
+# 创建文章
 @app.post(  # 使用FastAPI的装饰器定义一个POST请求路由
     '/articles',  # 路由路径为'/articles'
     response_model=ArticleResponse,  # 指定响应的数据模型为ArticleResponse
@@ -70,7 +71,7 @@ def create_article(  # 定义创建文章的函数
 
     return article  # 返回创建的article对象
 
-# 导入FastAPI的路由装饰器，用于定义HTTP端点
+# 获取全部文章列表
 @app.get(
     "/articles",
     response_model=ArticleListResponse,
@@ -78,17 +79,48 @@ def create_article(  # 定义创建文章的函数
 def list_articles(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100),
+
+    #关键字搜索
+    keyword: str | None = Query(
+    default=None,
+    max_length=200,
+    description="根据文章标题搜索",
+    ),
+
+    article_status: models.ArticleStatus | None = Query(
+        default=None,
+        alias="status",
+        description="根据文章状态筛选",
+    ),
+
+    #从数据库获取
     db: Session = Depends(get_db),
 ):
-    total_statement = select(
-        func.count(models.Article.id)
-    )
+    filters = []
+
+    if keyword:
+        cleaned_keyword = keyword.strip()
+
+        if cleaned_keyword:
+            filters.append(
+                models.Article.title.ilike(
+                    f"%{cleaned_keyword}%"
+                )
+            )
+
+    if article_status is not None:
+        filters.append(
+            models.Article.status == article_status
+        ) 
+    
+    total_statement = select(func.count(models.Article.id)).where(*filters)
     total = db.scalar(total_statement) or 0
 
     offset = (page - 1) * page_size
 
     statement = (
         select(models.Article)
+        .where(*filters)
         .order_by(models.Article.id.desc())
         .offset(offset)
         .limit(page_size)
@@ -96,9 +128,9 @@ def list_articles(
 
     article_models = list(db.scalars(statement).all())
     articles = [
-    ArticleResponse.model_validate(article)
-    for article in article_models
-]
+        ArticleResponse.model_validate(article)
+        for article in article_models
+    ]
     
     pages = (total + page_size - 1) // page_size
     
@@ -110,9 +142,9 @@ def list_articles(
         pages=pages,
     )
 
-
+# 修改文章
 @app.put('/articles/{article_id}', response_model=ArticleResponse)
-def update_atticle(
+def update_article(
     article_id: int,  # 路径参数，表示要更新的文章ID
     article_data: ArticleUpdate,  # 请求体参数，包含要更新的文章数据
     db: Session = Depends(get_db),  # 依赖注入，获取数据库会话
@@ -150,9 +182,6 @@ def update_atticle(
     return article
 
 # 删除文章
-# app/main.py
-# 在文件末尾新增“删除文章”接口：
-
 @app.delete(
     "/articles/{article_id}",
     status_code=status.HTTP_204_NO_CONTENT,
