@@ -20,3 +20,11 @@ class Article(Base):  # 定义Article类，继承自Base，用于创建数据库
         server_default=func.now(),  # 设置默认值为当前时间
         nullable=False  # 不可为空
     )
+
+# 定义一个名为updated_at的列，类型为datetime
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime,  # 列的数据类型为DateTime
+        server_default=func.now(),  # 设置服务器默认值为当前时间
+        onupdate=func.now(),  # 在记录更新时自动设置为当前时间
+        nullable=False,  # 该列不允许为空
+    )

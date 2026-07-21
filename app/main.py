@@ -110,3 +110,19 @@ def delete_article(
     db.commit()
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+# 根据id获取文章接口
+@app.get("/articles/{article_id}", response_model=ArticleResponse)
+def get_article(
+    article_id: int,
+    db: Session = Depends(get_db),
+):
+    article = db.get(models.Article, article_id)
+
+    if article is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="文章不存在",
+        )
+
+    return article
