@@ -25,3 +25,15 @@ class ArticleResponse(BaseModel):
 class ArticleUpdate(BaseModel):
     title: str = Field(min_length=1,max_length=200) 
     content: str = Field(min_length=1)
+
+class ArticleListResponse(BaseModel):
+
+    """
+    文章列表响应模型类，用于封装文章列表的响应数据
+    包含文章列表、总数、当前页码、每页大小和总页数等信息
+    """
+    items: list[ArticleResponse]  # 文章列表，类型为ArticleResponse对象的列表
+    total: int  # 文章总数
+    page: int  # 当前页码
+    page_size: int  # 每页显示的文章数量
+    pages: int  # 总页数

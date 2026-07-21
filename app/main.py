@@ -1,11 +1,22 @@
- # 导入
-from fastapi import FastAPI, Depends, status, HTTPException, Response
-from sqlalchemy import select
+from fastapi import (
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    Response,
+    status,
+)
+from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
 from app import models
 from app.database import Base, engine, get_db
-from app.schemas import ArticleCreate,  ArticleResponse, ArticleUpdate
+from app.schemas import (
+    ArticleCreate,
+    ArticleListResponse,
+    ArticleResponse,
+    ArticleUpdate,
+)
 
 Base.metadata.create_all(bind=engine)
 
@@ -48,15 +59,44 @@ def create_article(  # 定义创建文章的函数
     return article  # 返回创建的article对象
 
 # 导入FastAPI的路由装饰器，用于定义HTTP端点
-@app.get('/articles', response_model= list[ArticleResponse])
-def list_articles(db: Session = Depends(get_db)):
-    # 创建一个查询语句，选择所有文章并按ID降序排列
-    statement = select(models.Article).order_by(models.Article.id.desc()) 
-    # 执行查询并获取所有文章结果
-    articles = db.scalars(statement).all() 
+@app.get(
+    "/articles",
+    response_model=ArticleListResponse,
+)
+def list_articles(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    total_statement = select(
+        func.count(models.Article.id)
+    )
+    total = db.scalar(total_statement) or 0
 
-    # 返回文章列表
-    return articles
+    offset = (page - 1) * page_size
+
+    statement = (
+        select(models.Article)
+        .order_by(models.Article.id.desc())
+        .offset(offset)
+        .limit(page_size)
+    )
+
+    article_models = list(db.scalars(statement).all())
+    articles = [
+    ArticleResponse.model_validate(article)
+    for article in article_models
+]
+    
+    pages = (total + page_size - 1) // page_size
+    
+    return ArticleListResponse(
+        items=articles,
+        total=total,
+        page=page,
+        page_size=page_size,
+        pages=pages,
+    )
 
 
 @app.put('/articles/{article_id}', response_model=ArticleResponse)
