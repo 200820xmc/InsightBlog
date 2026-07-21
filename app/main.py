@@ -1,0 +1,112 @@
+ # 导入
+from fastapi import FastAPI, Depends, status, HTTPException, Response
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app import models
+from app.database import Base, engine, get_db
+from app.schemas import ArticleCreate,  ArticleResponse, ArticleUpdate
+
+Base.metadata.create_all(bind=engine)
+
+# 创建FastAPI应用实例，并设置API的标题和版本号
+app = FastAPI(
+    title="InsightBlog API",  # API的标题
+    version="0.1.0",  # API的版本号
+)
+
+
+# 定义根路径的路由处理函数，返回欢迎信息
+@app.get("/")  # 使用GET方法处理根路径的请求
+def read_root():  # 根路径处理函数
+    return {"message": "Welcome to InsightBlog"}  # 返回欢迎消息的JSON响应
+
+
+# 定义健康检查路径的路由处理函数
+@app.get("/health")  # 使用GET方法处理/health路径的请求
+def health_check():
+    return {"status": "ok"}
+
+@app.post(  # 使用FastAPI的装饰器定义一个POST请求路由
+    '/articles',  # 路由路径为'/articles'
+    response_model=ArticleResponse,  # 指定响应的数据模型为ArticleResponse
+    status_code= status.HTTP_201_CREATED,  # 设置响应状态码为201（创建成功）
+)
+def create_article(  # 定义创建文章的函数
+    article_data : ArticleCreate,  # 定义参数article_data，类型为ArticleCreate
+    db: Session = Depends(get_db),  # 定义数据库会话db，依赖get_db函数获取
+):
+    article = models.Article(  # 创建Article模型实例
+        title = article_data.title,  # 从article_data中获取title赋值给article
+        content = article_data.content,  # 从article_data中获取content赋值给article
+    )
+
+    db.add(article)  # 将article添加到数据库会话
+    db.commit()  # 提交数据库会话，注意这里缺少括号，应为db.commit()
+    db.refresh(article)  # 刷新article实例，从数据库中获取最新数据
+
+    return article  # 返回创建的article对象
+
+# 导入FastAPI的路由装饰器，用于定义HTTP端点
+@app.get('/articles', response_model= list[ArticleResponse])
+def list_articles(db: Session = Depends(get_db)):
+    # 创建一个查询语句，选择所有文章并按ID降序排列
+    statement = select(models.Article).order_by(models.Article.id.desc()) 
+    # 执行查询并获取所有文章结果
+    articles = db.scalars(statement).all() 
+
+    # 返回文章列表
+    return articles
+
+
+@app.put('/articles/{article_id}', response_model=ArticleResponse)
+def update_atticle(
+    article_id: int,  # 路径参数，表示要更新的文章ID
+    article_data: ArticleUpdate,  # 请求体参数，包含要更新的文章数据
+    db: Session = Depends(get_db),  # 依赖注入，获取数据库会话
+):
+    # 根据ID从数据库中获取文章
+    article = db.get(models.Article, article_id)
+
+    # 检查文章是否存在，如果不存在则抛出404异常
+    if article is  None:
+        raise HTTPException(
+            status_code = status.HTTP_404_NOT_FOUND,
+            detail = '文章不存在',
+        )
+    
+    # 更新文章的标题和内容
+    article.title = article_data.title
+    article.content = article_data.content
+
+    # 提交数据库事务并刷新文章对象
+    db.commit()
+    db.refresh(article)
+
+    # 返回更新后的文章
+    return article
+
+# 删除文章
+# app/main.py
+# 在文件末尾新增“删除文章”接口：
+
+@app.delete(
+    "/articles/{article_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_article(
+    article_id: int,
+    db: Session = Depends(get_db),
+):
+    article = db.get(models.Article, article_id)
+
+    if article is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="文章不存在",
+        )
+
+    db.delete(article)
+    db.commit()
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

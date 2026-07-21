@@ -1,0 +1,26 @@
+# 定义请求和响应格式
+
+from datetime import datetime
+from pydantic import BaseModel, ConfigDict, Field
+
+class ArticleCreate(BaseModel):
+
+    # 文章创建模型，用于验证文章创建时的数据格式
+    title: str = Field(min_length=1,max_length=200)  # 文章标题，字符串类型，长度限制在1-200个字符之间
+    content: str = Field(min_length=1)
+
+
+class ArticleResponse(BaseModel):
+    # 配置模型，允许从属性直接创建模型实例
+    model_config = ConfigDict(from_attributes= True)
+
+    # 文章ID，标题，内容，创建时间
+    id: int
+    title: str
+    content: str
+    created_at: datetime
+
+# 文章修改模型
+class ArticleUpdate(BaseModel):
+    title: str = Field(min_length=1,max_length=200) 
+    content: str = Field(min_length=1)
