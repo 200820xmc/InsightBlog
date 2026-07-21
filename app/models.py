@@ -2,8 +2,8 @@
 
 from datetime import datetime  # 导入datetime类，用于处理日期和时间
 from enum import Enum as PythonEnum
-from sqlalchemy import DateTime, Enum, String, Text, func  # 从sqlalchemy导入各种数据类型和函数
-from sqlalchemy.orm import Mapped, mapped_column  # 从sqlalchemy.orm导入类型映射和列映射
+from sqlalchemy import Column, DateTime, Enum, ForeignKey, String, Table, Text, func  # 从sqlalchemy导入各种数据类型和函数
+from sqlalchemy.orm import Mapped, mapped_column, relationship  # 从sqlalchemy.orm导入类型映射和列映射
 
 from app.database import Base  # 从应用数据库模块导入Base类
 
@@ -11,6 +11,71 @@ from app.database import Base  # 从应用数据库模块导入Base类
 class ArticleStatus(str, PythonEnum):
     DRAFT = "draft"
     PUBLISHED = "published"
+
+
+# 文章和标签的多对多关联表
+article_tags = Table(
+    "article_tags",
+    Base.metadata,
+    Column(
+        "article_id",
+        ForeignKey("articles.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "tag_id",
+        ForeignKey("tags.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+)
+
+
+# 文章分类：一个分类可以包含多篇文章
+class Category(Base):
+    __tablename__ = "categories"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(
+        String(100),
+        unique=True,
+        index=True,
+        nullable=False,
+    )
+    slug: Mapped[str] = mapped_column(
+        String(120),
+        unique=True,
+        index=True,
+        nullable=False,
+    )
+
+    articles: Mapped[list["Article"]] = relationship(
+        back_populates="category",
+    )
+
+
+# 文章标签：一个标签可以关联多篇文章
+class Tag(Base):
+    __tablename__ = "tags"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(
+        String(100),
+        unique=True,
+        index=True,
+        nullable=False,
+    )
+    slug: Mapped[str] = mapped_column(
+        String(120),
+        unique=True,
+        index=True,
+        nullable=False,
+    )
+
+    articles: Mapped[list["Article"]] = relationship(
+        secondary=article_tags,
+        back_populates="tags",
+    )
+
 
 # 定义Article类，继承自Base，用于创建数据库表，文章信息
 class Article(Base):  
@@ -62,4 +127,18 @@ class Article(Base):
     published_at: Mapped[datetime | None] = mapped_column(
     DateTime(timezone=True),
     nullable=True,
+    )
+
+    # 分类可以为空；删除分类时保留文章并将分类置空
+    category_id: Mapped[int | None] = mapped_column(
+        ForeignKey("categories.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    category: Mapped[Category | None] = relationship(
+        back_populates="articles",
+    )
+    tags: Mapped[list[Tag]] = relationship(
+        secondary=article_tags,
+        back_populates="articles",
     )

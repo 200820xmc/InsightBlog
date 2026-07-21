@@ -1,3 +1,7 @@
+from datetime import datetime, timezone
+import re
+from uuid import uuid4
+
 from fastapi import (
     Depends,
     FastAPI,
@@ -6,12 +10,8 @@ from fastapi import (
     Response,
     status,
 )
-import re
-from uuid import uuid4
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
-from datetime import datetime, timezone
-
 from app import models
 from app.database import Base, engine, get_db
 from app.schemas import (
@@ -19,14 +19,17 @@ from app.schemas import (
     ArticleListResponse,
     ArticleResponse,
     ArticleUpdate,
+    CategoryCreate,
+    CategoryResponse,
+    TagCreate,
+    TagResponse,
 )
-from datetime import datetime, timezone
 Base.metadata.create_all(bind=engine)
 
 # 创建FastAPI应用实例，并设置API的标题和版本号
 app = FastAPI(
     title="InsightBlog API",  # API的标题
-    version="0.1.0",  # API的版本号
+    version="0.2.5",  # API的版本号
 )
 
 # 增加 Slug 生成函数
@@ -82,6 +85,95 @@ def create_unique_article_slug(
         number += 1
 
 
+def create_unique_category_slug(
+    db: Session,
+    value: str,
+) -> str:
+    base_slug = make_slug(value)
+    candidate = base_slug
+    number = 2
+
+    while True:
+        statement = select(models.Category).where(
+            models.Category.slug == candidate
+        )
+        existing_category = db.scalar(statement)
+
+        if existing_category is None:
+            return candidate
+
+        candidate = f"{base_slug}-{number}"
+        number += 1
+
+
+def get_category_or_404(
+    db: Session,
+    category_id: int | None,
+) -> models.Category | None:
+    if category_id is None:
+        return None
+
+    category = db.get(models.Category, category_id)
+
+    if category is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="分类不存在",
+        )
+
+    return category
+
+
+def create_unique_tag_slug(
+    db: Session,
+    value: str,
+) -> str:
+    base_slug = make_slug(value)
+    candidate = base_slug
+    number = 2
+
+    while True:
+        statement = select(models.Tag).where(
+            models.Tag.slug == candidate
+        )
+        existing_tag = db.scalar(statement)
+
+        if existing_tag is None:
+            return candidate
+
+        candidate = f"{base_slug}-{number}"
+        number += 1
+
+
+def get_tags_or_404(
+    db: Session,
+    tag_ids: list[int],
+) -> list[models.Tag]:
+    unique_tag_ids = list(dict.fromkeys(tag_ids))
+
+    if not unique_tag_ids:
+        return []
+
+    statement = select(models.Tag).where(
+        models.Tag.id.in_(unique_tag_ids)
+    )
+    tags = list(db.scalars(statement).all())
+    found_tag_ids = {tag.id for tag in tags}
+    missing_tag_ids = [
+        tag_id
+        for tag_id in unique_tag_ids
+        if tag_id not in found_tag_ids
+    ]
+
+    if missing_tag_ids:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"标签不存在：{missing_tag_ids}",
+        )
+
+    return tags
+
+
 # 定义根路径的路由处理函数，返回欢迎信息
 @app.get("/")  # 使用GET方法处理根路径的请求
 def read_root():  # 根路径处理函数
@@ -92,6 +184,106 @@ def read_root():  # 根路径处理函数
 @app.get("/health")  # 使用GET方法处理/health路径的请求
 def health_check():
     return {"status": "ok"}
+
+
+# 创建分类
+@app.post(
+    "/categories",
+    response_model=CategoryResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_category(
+    category_data: CategoryCreate,
+    db: Session = Depends(get_db),
+):
+    existing_category = db.scalar(
+        select(models.Category).where(
+            models.Category.name == category_data.name
+        )
+    )
+
+    if existing_category is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="分类名称已存在",
+        )
+
+    category = models.Category(
+        name=category_data.name,
+        slug=create_unique_category_slug(
+            db,
+            category_data.slug or category_data.name,
+        ),
+    )
+
+    db.add(category)
+    db.commit()
+    db.refresh(category)
+
+    return category
+
+
+# 获取分类列表
+@app.get(
+    "/categories",
+    response_model=list[CategoryResponse],
+)
+def list_categories(db: Session = Depends(get_db)):
+    statement = select(models.Category).order_by(
+        models.Category.name.asc()
+    )
+
+    return list(db.scalars(statement).all())
+
+
+# 创建标签
+@app.post(
+    "/tags",
+    response_model=TagResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_tag(
+    tag_data: TagCreate,
+    db: Session = Depends(get_db),
+):
+    existing_tag = db.scalar(
+        select(models.Tag).where(
+            models.Tag.name == tag_data.name
+        )
+    )
+
+    if existing_tag is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="标签名称已存在",
+        )
+
+    tag = models.Tag(
+        name=tag_data.name,
+        slug=create_unique_tag_slug(
+            db,
+            tag_data.slug or tag_data.name,
+        ),
+    )
+
+    db.add(tag)
+    db.commit()
+    db.refresh(tag)
+
+    return tag
+
+
+# 获取标签列表
+@app.get(
+    "/tags",
+    response_model=list[TagResponse],
+)
+def list_tags(db: Session = Depends(get_db)):
+    statement = select(models.Tag).order_by(
+        models.Tag.name.asc()
+    )
+
+    return list(db.scalars(statement).all())
 
 # 创建文章
 @app.post(  # 使用FastAPI的装饰器定义一个POST请求路由
@@ -108,6 +300,15 @@ def create_article(  # 定义创建文章的函数
     if article_data.status == models.ArticleStatus.PUBLISHED:
         published_at = datetime.now(timezone.utc)
 
+    category = get_category_or_404(
+        db,
+        article_data.category_id,
+    )
+    tags = get_tags_or_404(
+        db,
+        article_data.tag_ids,
+    )
+
     article = models.Article(  # 创建Article模型实例
         title = article_data.title,  # 从article_data中获取title赋值给article
         slug=create_unique_article_slug(
@@ -117,12 +318,14 @@ def create_article(  # 定义创建文章的函数
         content = article_data.content,  # 从article_data中获取content赋值给article
         status=article_data.status, # 设置文章状态为从article_data中获取的状态
         published_at=published_at, # 设置文章发布时间为published_at变量
+        category=category,
+        tags=tags,
     )
 
     db.add(article)  # 将article添加到数据库会话
     
     
-    db.commit()  # 提交数据库会话，注意这里缺少括号，应为db.commit()
+    db.commit()  # 提交数据库会话
     db.refresh(article)  # 刷新article实例，从数据库中获取最新数据
 
     return article  # 返回创建的article对象
@@ -150,6 +353,18 @@ def list_articles(
         description="根据文章状态筛选",
     ),
 
+    category_id: int | None = Query(
+        default=None,
+        ge=1,
+        description="根据文章分类筛选",
+    ),
+
+    tag_id: int | None = Query(
+        default=None,
+        ge=1,
+        description="根据文章标签筛选",
+    ),
+
     #从数据库获取
     db: Session = Depends(get_db),
 ):
@@ -169,6 +384,16 @@ def list_articles(
         filters.append(
             models.Article.status == article_status
         ) 
+
+    if category_id is not None:
+        filters.append(
+            models.Article.category_id == category_id
+        )
+
+    if tag_id is not None:
+        filters.append(
+            models.Article.tags.any(models.Tag.id == tag_id)
+        )
     
     total_statement = select(func.count(models.Article.id)).where(*filters)
     total = db.scalar(total_statement) or 0
@@ -215,6 +440,15 @@ def update_article(
             status_code = status.HTTP_404_NOT_FOUND,
             detail = '文章不存在',
         )
+
+    category = get_category_or_404(
+        db,
+        article_data.category_id,
+    )
+    tags = get_tags_or_404(
+        db,
+        article_data.tag_ids,
+    )
     
     # 更新文章的标题、内容、slug
     article.title = article_data.title
@@ -236,6 +470,8 @@ def update_article(
         article.published_at = None
 
     article.status = article_data.status
+    article.category = category
+    article.tags = tags
     
     # 提交数据库事务并刷新文章对象
     db.commit()

@@ -4,6 +4,33 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 from app.models import ArticleStatus
 
+
+class CategoryCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    slug: str | None = Field(default=None, max_length=120)
+
+
+class CategoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    slug: str
+
+
+class TagCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    slug: str | None = Field(default=None, max_length=120)
+
+
+class TagResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    slug: str
+
+
 class ArticleCreate(BaseModel):
 
     # 文章创建模型，用于验证文章创建时的数据格式
@@ -14,6 +41,10 @@ class ArticleCreate(BaseModel):
         default=None,
         max_length=220,
     )
+    category_id: int | None = None
+    tag_ids: list[int] = Field(default_factory=list)
+
+
 class ArticleResponse(BaseModel):
     # 配置模型，允许从属性直接创建模型实例
     model_config = ConfigDict(from_attributes= True)
@@ -27,6 +58,8 @@ class ArticleResponse(BaseModel):
     status: ArticleStatus # 文章状态，使用ArticleStatus枚举类型表示
     published_at: datetime | None   # 文章发布时间，datetime类型或None（表示未发布）
     slug: str
+    category: CategoryResponse | None
+    tags: list[TagResponse]
 
 # 文章修改模型
 class ArticleUpdate(BaseModel):
@@ -37,6 +70,8 @@ class ArticleUpdate(BaseModel):
     default=None,
     max_length=220,
     )
+    category_id: int | None = None
+    tag_ids: list[int] = Field(default_factory=list)
 
 class ArticleListResponse(BaseModel):
 
@@ -48,4 +83,4 @@ class ArticleListResponse(BaseModel):
     total: int  # 文章总数
     page: int  # 当前页码
     page_size: int  # 每页显示的文章数量
-    pages: int  # 总页数 
+    pages: int  # 总页数
