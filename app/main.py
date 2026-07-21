@@ -8,6 +8,7 @@ from fastapi import (
 )
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
+from datetime import datetime, timezone
 
 from app import models
 from app.database import Base, engine, get_db
@@ -17,7 +18,7 @@ from app.schemas import (
     ArticleResponse,
     ArticleUpdate,
 )
-
+from datetime import datetime, timezone
 Base.metadata.create_all(bind=engine)
 
 # 创建FastAPI应用实例，并设置API的标题和版本号
@@ -47,12 +48,23 @@ def create_article(  # 定义创建文章的函数
     article_data : ArticleCreate,  # 定义参数article_data，类型为ArticleCreate
     db: Session = Depends(get_db),  # 定义数据库会话db，依赖get_db函数获取
 ):
+    published_at = None
+
+    if article_data.status == models.ArticleStatus.PUBLISHED:
+        published_at = datetime.now(timezone.utc)
+
     article = models.Article(  # 创建Article模型实例
         title = article_data.title,  # 从article_data中获取title赋值给article
         content = article_data.content,  # 从article_data中获取content赋值给article
+# 设置文章状态为从article_data中获取的状态
+        status=article_data.status,
+# 设置文章发布时间为published_at变量
+        published_at=published_at,
     )
 
     db.add(article)  # 将article添加到数据库会话
+    
+    
     db.commit()  # 提交数据库会话，注意这里缺少括号，应为db.commit()
     db.refresh(article)  # 刷新article实例，从数据库中获取最新数据
 
@@ -119,6 +131,17 @@ def update_atticle(
     article.title = article_data.title
     article.content = article_data.content
 
+    if (
+    article.status != models.ArticleStatus.PUBLISHED
+    and article_data.status == models.ArticleStatus.PUBLISHED
+    ):
+        article.published_at = datetime.now(timezone.utc)
+
+    if article_data.status == models.ArticleStatus.DRAFT:
+        article.published_at = None
+
+    article.status = article_data.status
+    
     # 提交数据库事务并刷新文章对象
     db.commit()
     db.refresh(article)
@@ -164,5 +187,57 @@ def get_article(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="文章不存在",
         )
+
+    return article
+
+# 发布文章的接口
+@app.patch(
+    "/articles/{article_id}/publish",
+    response_model=ArticleResponse,
+)
+def publish_article(
+    article_id: int,
+    db: Session = Depends(get_db),
+):
+    article = db.get(models.Article, article_id)
+
+    if article is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="文章不存在",
+        )
+
+    article.status = models.ArticleStatus.PUBLISHED
+
+    if article.published_at is None:
+        article.published_at = datetime.now(timezone.utc)
+
+    db.commit()
+    db.refresh(article)
+
+    return article
+
+# 取消发布的接口
+@app.patch(
+    "/articles/{article_id}/unpublish",
+    response_model=ArticleResponse,
+)
+def unpublish_article(
+    article_id: int,
+    db: Session = Depends(get_db),
+):
+    article = db.get(models.Article, article_id)
+
+    if article is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="文章不存在",
+        )
+
+    article.status = models.ArticleStatus.DRAFT
+    article.published_at = None
+
+    db.commit()
+    db.refresh(article)
 
     return article

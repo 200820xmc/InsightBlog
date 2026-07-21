@@ -2,13 +2,14 @@
 
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
+from app.models import ArticleStatus
 
 class ArticleCreate(BaseModel):
 
     # 文章创建模型，用于验证文章创建时的数据格式
     title: str = Field(min_length=1,max_length=200)  # 文章标题，字符串类型，长度限制在1-200个字符之间
     content: str = Field(min_length=1)
-
+    status: ArticleStatus = ArticleStatus.DRAFT
 
 class ArticleResponse(BaseModel):
     # 配置模型，允许从属性直接创建模型实例
@@ -20,11 +21,14 @@ class ArticleResponse(BaseModel):
     content: str
     created_at: datetime
     updated_at: datetime
+    status: ArticleStatus # 文章状态，使用ArticleStatus枚举类型表示
+    published_at: datetime | None   # 文章发布时间，datetime类型或None（表示未发布）
 
 # 文章修改模型
 class ArticleUpdate(BaseModel):
     title: str = Field(min_length=1,max_length=200) 
     content: str = Field(min_length=1)
+    status: ArticleStatus = ArticleStatus.DRAFT
 
 class ArticleListResponse(BaseModel):
 
@@ -36,4 +40,4 @@ class ArticleListResponse(BaseModel):
     total: int  # 文章总数
     page: int  # 当前页码
     page_size: int  # 每页显示的文章数量
-    pages: int  # 总页数
+    pages: int  # 总页数 
