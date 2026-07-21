@@ -1,0 +1,44 @@
+/*
+ * 默认变量使用亮色主题。
+ * 暗色主题通过 html[data-theme="dark"] 覆盖。
+ */
+:root {
+  --color-background: #f7f7f4;
+  --color-surface: #ffffff;
+  --color-surface-hover: #f1f1ee;
+
+  --color-heading: #1d1e20;
+  --color-text: #303236;
+  --color-text-secondary: #6b6d72;
+  --color-border: #dfdfe1;
+
+  --color-accent: #d95f75;
+  --color-accent-hover: #bf4a60;
+
+  --content-width: 768px;
+  --article-width: 720px;
+
+  --radius-small: 8px;
+  --radius-medium: 12px;
+  --radius-large: 18px;
+
+  --transition-fast: 160ms ease;
+  --transition-normal: 260ms ease;
+}
+
+/*
+ * 参考博客的核心深色配色。
+ */
+html[data-theme="dark"] {
+  --color-background: #1d1e20;
+  --color-surface: #2e2e33;
+  --color-surface-hover: #35353b;
+
+  --color-heading: #dadadb;
+  --color-text: #dadadb;
+  --color-text-secondary: #9b9c9d;
+  --color-border: #3d3d42;
+
+  --color-accent: #e8788a;
+  --color-accent-hover: #f08da0;
+}

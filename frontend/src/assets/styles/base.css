@@ -1,0 +1,108 @@
+/* 统一元素尺寸计算。 */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  min-height: 100%;
+
+  background: var(--color-background);
+
+  /*
+   * 主题切换时平滑改变页面颜色。
+   */
+  transition:
+    color var(--transition-normal),
+    background-color var(--transition-normal);
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+
+  color: var(--color-text);
+  background: var(--color-background);
+
+  /*
+   * 优先使用与参考博客接近的霞鹜文楷。
+   * 用户系统中没有该字体时自动使用后备字体。
+   */
+  font-family:
+    "LXGW WenKai Screen",
+    "霞鹜文楷",
+    "Microsoft YaHei",
+    sans-serif;
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+
+  transition:
+    color var(--transition-normal),
+    background-color var(--transition-normal);
+}
+
+button,
+input,
+textarea,
+select {
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  border: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+img,
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+p,
+h1,
+h2,
+h3 {
+  overflow-wrap: anywhere;
+}
+
+#app {
+  min-height: 100vh;
+}
+
+/* 键盘操作时显示明显焦点。 */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 4px;
+}
+
+/* 统一文本选择颜色。 */
+::selection {
+  color: #ffffff;
+  background: var(--color-accent);
+}
+
+/* 美化滚动条，但不影响浏览器原生滚动。 */
+::-webkit-scrollbar {
+  width: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-background);
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid var(--color-background);
+  border-radius: 999px;
+  background: var(--color-text-secondary);
+}
